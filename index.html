@@ -1,0 +1,220 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { RefreshCw, Users, Server, Zap } from 'lucide-react';
+
+// --- Utility Functions for Firebase/Auth (Mandatory) ---
+// Note: These variables are provided by the hosting environment.
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+// Mock game data structure
+const initialGameData = [
+  { id: 1, name: "Galactic Explorers", maxPlayers: 10000, playersOnline: 0, status: 'unknown' },
+  { id: 2, name: "Fantasy Realm Online", maxPlayers: 5000, playersOnline: 0, status: 'unknown' },
+  { id: 3, name: "Cyberpunk Racer 2077", maxPlayers: 2000, playersOnline: 0, status: 'unknown' },
+];
+
+/**
+ * Custom hook to simulate fetching real-time player count data.
+ * In a real app, this would be an actual API call.
+ */
+const useGameData = (refreshToggle) => {
+  const [games, setGames] = useState(initialGameData);
+  const [isLoading, setIsLoading] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState(null);
+
+  const fetchData = useCallback(() => {
+    setIsLoading(true);
+    // Simulate network delay
+    setTimeout(() => {
+      const newGames = games.map(game => {
+        // Simulate fluctuating player counts
+        const base = game.maxPlayers / 5; // Start with 20% capacity as a base
+        const fluctuation = Math.floor(Math.random() * (game.maxPlayers / 10)); // Add up to 10% fluctuation
+        let newCount = base + fluctuation;
+        
+        // Randomly simulate a server being offline or busy
+        const statusRoll = Math.random();
+        let status = 'online';
+
+        if (statusRoll < 0.1) {
+          status = 'offline';
+          newCount = 0;
+        } else if (statusRoll < 0.2) {
+          status = 'busy';
+          newCount = game.maxPlayers - Math.floor(Math.random() * 50); // Almost full
+        }
+        
+        // Ensure count is never negative or over max
+        newCount = Math.min(game.maxPlayers, Math.max(0, Math.floor(newCount)));
+        
+        return {
+          ...game,
+          playersOnline: newCount,
+          status: status,
+        };
+      });
+
+      setGames(newGames);
+      setIsLoading(false);
+      setLastUpdated(new Date());
+    }, 1500); // 1.5 second loading simulation
+  }, [games]);
+  
+  // Fetch data on initial load and when refreshToggle changes
+  useEffect(() => {
+    fetchData();
+  }, [fetchData, refreshToggle]);
+
+  // Set up auto-refresh every 30 seconds
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchData();
+    }, 30000); // Auto-refresh every 30 seconds (for simulation)
+    
+    // Clear interval on component unmount
+    return () => clearInterval(interval);
+  }, [fetchData]);
+
+  return { games, isLoading, lastUpdated, fetchData };
+};
+
+
+// --- Components ---
+
+const StatusIndicator = ({ status }) => {
+  let color = "bg-gray-500";
+  let text = "Unknown";
+  let Icon = Server;
+
+  switch (status) {
+    case 'online':
+      color = "bg-green-500";
+      text = "Operational";
+      Icon = Server;
+      break;
+    case 'offline':
+      color = "bg-red-500";
+      text = "Offline";
+      Icon = Zap;
+      break;
+    case 'busy':
+      color = "bg-yellow-500";
+      text = "High Load";
+      Icon = Server;
+      break;
+    default:
+      // default is already set
+  }
+
+  return (
+    <span className={`inline-flex items-center px-3 py-1 text-sm font-medium rounded-full ${color} text-white`}>
+      <Icon className="w-4 h-4 mr-1" />
+      {text}
+    </span>
+  );
+};
+
+const GameCard = ({ game, isLoading }) => {
+  const { name, maxPlayers, playersOnline, status } = game;
+
+  const percentage = Math.round((playersOnline / maxPlayers) * 100);
+  const isBusy = status === 'busy';
+
+  const formatNumber = (num) => num.toLocaleString();
+
+  return (
+    <div className={`p-5 bg-white shadow-lg rounded-xl transition-opacity duration-300 border ${isBusy ? 'border-yellow-400' : 'border-gray-200'} ${isLoading ? 'opacity-50 pointer-events-none' : 'opacity-100'}`}>
+      <div className="flex justify-between items-start mb-4">
+        <h2 className="text-xl font-bold text-gray-800 truncate">{name}</h2>
+        <StatusIndicator status={status} />
+      </div>
+
+      <div className="flex items-center mb-4">
+        <Users className="w-6 h-6 text-indigo-600 mr-2" />
+        <p className="text-3xl font-extrabold text-indigo-700">
+          {formatNumber(playersOnline)}
+        </p>
+        <p className="text-sm text-gray-500 ml-2 mt-1">
+          / {formatNumber(maxPlayers)} Max
+        </p>
+      </div>
+
+      <div className="w-full bg-gray-200 rounded-full h-3">
+        <div 
+          className={`h-3 rounded-full transition-all duration-500 ease-out ${isBusy ? 'bg-yellow-500' : 'bg-indigo-500'}`}
+          style={{ width: `${percentage}%` }}
+        ></div>
+      </div>
+      
+      <div className="flex justify-between mt-2 text-sm">
+        <p className="text-gray-600 font-semibold">{percentage}% Capacity</p>
+        <p className="text-gray-400">ID: {appId.slice(0, 4)}-{game.id}</p>
+      </div>
+    </div>
+  );
+};
+
+// --- Main App Component ---
+
+const App = () => {
+  const [refreshToggle, setRefreshToggle] = useState(0);
+  const { games, isLoading, lastUpdated, fetchData } = useGameData(refreshToggle);
+
+  const handleRefresh = () => {
+    if (!isLoading) {
+      setRefreshToggle(prev => prev + 1);
+    }
+  };
+
+  const formattedLastUpdated = lastUpdated 
+    ? lastUpdated.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : 'Never';
+
+  return (
+    <div className="min-h-screen bg-gray-50 p-4 sm:p-8 font-sans">
+      <div className="max-w-4xl mx-auto">
+        
+        {/* Header and Controls */}
+        <header className="mb-8 border-b pb-4">
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 flex items-center">
+            <Server className="w-8 h-8 text-indigo-600 mr-3" />
+            Game Status Dashboard
+          </h1>
+          <p className="text-gray-500 mt-1">Real-time (Simulated) Player Count Tracker</p>
+        </header>
+
+        {/* Status Bar */}
+        <div className="flex flex-col sm:flex-row justify-between items-center bg-white p-4 rounded-xl shadow-md mb-6">
+          <p className="text-sm font-medium text-gray-600 mb-2 sm:mb-0">
+            Last Updated: <span className="font-semibold text-gray-800">{formattedLastUpdated}</span>
+          </p>
+          <button
+            onClick={handleRefresh}
+            disabled={isLoading}
+            className={`flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-lg shadow-sm 
+                        text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 
+                        transition duration-150 ease-in-out ${isLoading ? 'opacity-60 cursor-not-allowed' : ''}`}
+          >
+            <RefreshCw className={`w-4 h-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
+            {isLoading ? 'Fetching...' : 'Manual Refresh'}
+          </button>
+        </div>
+
+        {/* Game Cards Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {games.map(game => (
+            <GameCard key={game.id} game={game} isLoading={isLoading} />
+          ))}
+        </div>
+        
+        {/* Footer Note */}
+        <footer className="mt-10 text-center text-sm text-gray-400">
+            <p>Data is simulated. In a production environment, this would require direct integration with game APIs.</p>
+        </footer>
+      </div>
+    </div>
+  );
+};
+
+export default App;
